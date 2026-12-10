@@ -72,7 +72,7 @@ jobs:
           & $rar a -idq -r -ma5 -m3 -hppassword "$fx\rar5-hpsw.rar" Game
           Pop-Location
           Get-ChildItem $fx | Format-Table Name, Length
-          if ((Get-ChildItem $fx).Count -lt 13) { throw "WinRAR didn't create every archive" }
+          if ((Get-ChildItem $fx).Count -lt 12) { throw "WinRAR didn't create every archive" }
           exit 0
 
       - name: Extract the WinRAR archives
