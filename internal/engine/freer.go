@@ -113,6 +113,7 @@ func (z *zipFreer) release(ps []int) error {
 				return err
 			}
 			z.length = newLen
+			return z.f.Sync()
 		}
 		return nil
 	}
@@ -147,7 +148,12 @@ func (z *zipFreer) release(ps []int) error {
 		}
 		cur = sp
 	}
-	return flush(cur)
+	if err := flush(cur); err != nil {
+		return err
+	}
+	// Commit the change to the file's allocation right away so the drive can
+	// reuse the space sooner.
+	return z.f.Sync()
 }
 
 // left is the archive space still held (logical bytes of unfinished regions).

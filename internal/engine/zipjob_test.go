@@ -71,13 +71,18 @@ func buildZip(t *testing.T, sizes []int, method uint16) *fixture {
 	return fx
 }
 
+// dirAllocated is the space the files under root take. It uses the larger of
+// the allocated size and the length rounded to 4 KiB, because ext4 reports
+// freshly written blocks a little late (delayed allocation).
 func dirAllocated(root string) int64 {
 	var n int64
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
-			if a, err := platform.Allocated(p); err == nil {
-				n += a
+			a, _ := platform.Allocated(p)
+			if info, err := d.Info(); err == nil {
+				a = max(a, platform.RoundUp(info.Size(), 4096))
 			}
+			n += a
 		}
 		return nil
 	})

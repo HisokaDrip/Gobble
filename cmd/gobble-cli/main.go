@@ -81,6 +81,9 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
+	if res.DiskFullWaits > 0 {
+		fmt.Fprintf(os.Stderr, "note: waited %d times for freed space to become usable\n", res.DiskFullWaits)
+	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	enc.Encode(res)

@@ -82,6 +82,7 @@ type Result struct {
 	Lost           []string `json:"lost"`    // files that couldn't be recovered after an interruption
 	Seconds        float64  `json:"seconds"`
 	Strategy       string   `json:"strategy"`
+	DiskFullWaits  int      `json:"diskFullWaits"` // times a write waited for freed space to become usable
 }
 
 // Error kinds the UI can explain.

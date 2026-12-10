@@ -105,6 +105,7 @@ func (r *rarRunner) release(urgent bool) error {
 			if err := platform.Punch(cur.f, cur.punched, upTo-cur.punched); err != nil {
 				return err
 			}
+			cur.f.Sync()
 			cur.punched, freed = upTo, true
 		}
 	}
@@ -190,6 +191,17 @@ func runRar(j *job) (*Result, error) {
 
 	j.setPhase("extract", info.Total)
 	j.written.Store(0)
+	// rar is read and written on one goroutine, so it can free on the spot.
+	j.onDiskFull = func() {
+		if r.gob {
+			r.release(true)
+			r.fsys.mu.Lock()
+			if n := len(r.fsys.vols); n > 0 {
+				r.fsys.vols[n-1].f.Sync()
+			}
+			r.fsys.mu.Unlock()
+		}
+	}
 	bp := bufPool.Get().(*[]byte)
 	defer bufPool.Put(bp)
 

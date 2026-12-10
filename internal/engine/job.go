@@ -42,6 +42,9 @@ type job struct {
 
 	speedMu      sync.Mutex
 	speedSamples []speedSample
+
+	diskFullWaits atomic.Int64
+	onDiskFull    func() // free whatever can be freed right now
 }
 
 type speedSample struct {
@@ -189,6 +192,7 @@ func Run(ctx context.Context, info *Info, opts Options, hooks Hooks, ctrl *Contr
 		res.NormalNeed = info.Plan.NormalNeed
 		res.ArchiveBytes = info.ArchiveBytes
 		res.OutDir = opts.OutDir
+		res.DiskFullWaits = int(j.diskFullWaits.Load())
 	}
 	return res, err
 }
@@ -241,6 +245,36 @@ func ioError(err error, file string, intact, resumable bool) *Error {
 	return &Error{Kind: KindIO, Msg: err.Error(), File: file, Err: err, ArchiveIntact: intact, Resumable: resumable}
 }
 
+// writeAll writes p, riding out "disk full" for a while: NTFS reports space
+// it has just been given back as free a moment before it lets new data use
+// it, so on a nearly full drive a write can briefly fail even though the
+// numbers say there's room.
+func (j *job) writeAll(dst io.Writer, p []byte) error {
+	backoff := 150 * time.Millisecond
+	deadline := time.Now().Add(60 * time.Second)
+	for len(p) > 0 {
+		n, err := dst.Write(p)
+		p = p[n:]
+		if err == nil {
+			continue
+		}
+		if !isNoSpace(err) || time.Now().After(deadline) {
+			return err
+		}
+		j.diskFullWaits.Add(1)
+		if j.onDiskFull != nil {
+			j.onDiskFull()
+		}
+		select {
+		case <-time.After(backoff):
+		case <-j.ctx.Done():
+			return j.ctx.Err()
+		}
+		backoff = min(backoff*2, 2*time.Second)
+	}
+	return nil
+}
+
 // readError marks a failure that came from reading the archive (damage,
 // wrong password) rather than from writing the output.
 type readError struct{ err error }
@@ -250,7 +284,7 @@ func (r *readError) Unwrap() error { return r.err }
 
 // copyOut copies an archive stream into a file in chunks, checking for
 // pause/cancel and calling onChunk (space management) before each write.
-func (j *job) copyOut(dst io.Writer, src io.Reader, buf []byte, onChunk func(n int) error) (int64, error) {
+func (j *job) copyOut(dst io.Writer, src io.Reader, buf []byte, onChunk func(n int) error, afterWrite ...func(n int)) (int64, error) {
 	var total int64
 	for {
 		if err := j.ctrl.wait(j.ctx); err != nil {
@@ -263,8 +297,11 @@ func (j *job) copyOut(dst io.Writer, src io.Reader, buf []byte, onChunk func(n i
 					return total, err
 				}
 			}
-			if _, err := dst.Write(buf[:n]); err != nil {
+			if err := j.writeAll(dst, buf[:n]); err != nil {
 				return total, err
+			}
+			for _, f := range afterWrite {
+				f(n)
 			}
 			total += int64(n)
 			j.done.Add(int64(n))

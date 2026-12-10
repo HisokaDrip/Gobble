@@ -180,6 +180,16 @@ func runZip(j *job) (*Result, error) {
 		j.archiveLeft = func() int64 { return info.ArchiveBytes }
 	}
 
+	j.onDiskFull = func() {
+		z.pressure.Store(true) // commit and free everything finished
+		z.signal()
+		if z.gob {
+			z.commitMu.Lock()
+			z.f.Sync()
+			z.commitMu.Unlock()
+		}
+	}
+
 	intact := func() bool { return !resumed && (z.fr == nil || z.fr.freed == 0) }
 
 	// Check the password straight away, before reading gigabytes.
@@ -562,7 +572,9 @@ func (z *zipRunner) extractOne(e *zipr.Entry, fl *flight) zipDone {
 	}
 	bp := bufPool.Get().(*[]byte)
 	defer bufPool.Put(bp)
-	_, err = j.copyOut(out, rc, *bp, func(n int) error { fl.written.Add(int64(n)); return nil })
+	// Count bytes as written only once they are, so the scheduler never
+	// under-reserves space for a file that's still being written.
+	_, err = j.copyOut(out, rc, *bp, nil, func(n int) { fl.written.Add(int64(n)) })
 	synced := false
 	if err == nil && e.USize >= 1<<20 {
 		err = out.Sync()
