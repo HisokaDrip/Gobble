@@ -105,9 +105,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           Remove-Item -Recurse -Force G:\Games
-          python tools/citest.py make-tree "$env:RUNNER_TEMP\bigtree" 600 "$env:RUNNER_TEMP\rar.json"
+          python tools/citest.py make-tree "$env:RUNNER_TEMP\bigtree" 780 "$env:RUNNER_TEMP\rar.json"
           Push-Location "$env:RUNNER_TEMP\bigtree"
-          & "C:\Program Files\WinRAR\Rar.exe" a -idq -r -ma5 -m1 -v100m G:\Downloads\Game.rar Game
+          & "C:\Program Files\WinRAR\Rar.exe" a -idq -r -ma5 -m1 -v128m G:\Downloads\Game.rar Game
           Pop-Location
           Get-ChildItem G:\Downloads | Format-Table Name, Length
           $plan = (.\gobble-cli.exe analyze G:\Downloads\Game.part2.rar -o G:\Games\Game | ConvertFrom-Json).plan
