@@ -52,6 +52,8 @@ jobs:
           "Product: $($v.ProductName) $($v.ProductVersion)"
           if ($v.ProductName -ne "Gobble") { throw "version info missing" }
 
+      # WinRAR 7 only writes RAR5; RAR3/4 reading is covered by the rarfile
+      # project's sample archives in local test runs.
       - name: Make real RAR archives with WinRAR
         shell: pwsh
         run: |
@@ -66,13 +68,12 @@ jobs:
           & $rar a -idq -r -ma5 -m5 -s    "$fx\rar5-solid.rar" Game
           & $rar a -idq -r -ma5 -m3 -v4m  "$fx\rar5-vols.rar"  Game
           & $rar a -idq -r -ma5 -m3 -s -v4m "$fx\rar5-solidvols.rar" Game
-          & $rar a -idq -r -ma4 -m3       "$fx\rar4-plain.rar" Game
-          & $rar a -idq -r -ma4 -m3 -s -v4m "$fx\rar4-solidvols.rar" Game
           & $rar a -idq -r -ma5 -m3 -ppassword  "$fx\rar5-psw.rar"  Game
           & $rar a -idq -r -ma5 -m3 -hppassword "$fx\rar5-hpsw.rar" Game
-          & $rar a -idq -r -ma4 -m3 -hppassword "$fx\rar4-hpsw.rar" Game
           Pop-Location
           Get-ChildItem $fx | Format-Table Name, Length
+          if ((Get-ChildItem $fx).Count -lt 13) { throw "WinRAR didn't create every archive" }
+          exit 0
 
       - name: Extract the WinRAR archives
         env:
