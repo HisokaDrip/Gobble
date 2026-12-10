@@ -143,6 +143,18 @@ func Punch(f *os.File, off, n int64) error {
 		(*byte)(unsafe.Pointer(&in)), uint32(unsafe.Sizeof(in)), nil, 0, &ret, nil)
 }
 
+// Shrink cuts an open file to size and releases its clusters now. Windows'
+// FAT/exFAT driver otherwise keeps a shortened file's clusters allocated
+// until the last handle is closed, so the freed space wouldn't show up.
+func Shrink(f *os.File, size int64) error {
+	if err := f.Truncate(size); err != nil {
+		return err
+	}
+	info := struct{ AllocationSize int64 }{size}
+	return windows.SetFileInformationByHandle(windows.Handle(f.Fd()), windows.FileAllocationInfo,
+		(*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+}
+
 // IsSharingViolation reports whether err means another program has the file open.
 func IsSharingViolation(err error) bool {
 	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)

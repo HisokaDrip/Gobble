@@ -97,6 +97,9 @@ func Allocated(path string) (int64, error) {
 // MakeSparse is a no-op on Unix: every file can have holes.
 func MakeSparse(f *os.File) error { return nil }
 
+// Shrink cuts an open file to size; the space is released immediately.
+func Shrink(f *os.File, size int64) error { return f.Truncate(size) }
+
 // IsSharingViolation reports whether err means another program has the file open.
 func IsSharingViolation(err error) bool { return errors.Is(err, syscall.ETXTBSY) }
 

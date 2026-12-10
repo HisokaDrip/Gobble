@@ -109,7 +109,7 @@ func (z *zipFreer) release(ps []int) error {
 			newLen = z.sorted[z.top].RegionEnd
 		}
 		if newLen < z.length {
-			if err := z.f.Truncate(newLen); err != nil {
+			if err := platform.Shrink(z.f, newLen); err != nil {
 				return err
 			}
 			z.length = newLen
