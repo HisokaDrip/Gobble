@@ -17,6 +17,10 @@ import (
 	"github.com/HisokaDrip/Gobble/internal/zipr"
 )
 
+// settleTime is how long Gobble waits for a drive to report freed space
+// before concluding there really isn't enough.
+var settleTime = 10 * time.Second
+
 type flight struct {
 	need    int64
 	written atomic.Int64
@@ -476,6 +480,7 @@ admit:
 		if e.USize == 0 {
 			need = 0
 		}
+		var stuckSince time.Time
 		for {
 			if err := j.ctrl.wait(j.ctx); err != nil {
 				break admit
@@ -502,8 +507,26 @@ admit:
 			if need > avail {
 				z.pressure.Store(true)
 				if n == 0 && z.pending.Load() == 0 {
-					// Nothing running and nothing waiting to be freed: this
-					// file alone is bigger than the space that's left.
+					// Nothing running and nothing waiting to be freed. Drives
+					// can take a few seconds to report space just given back
+					// (exFAT especially), so give them that before deciding.
+					if stuckSince.IsZero() {
+						stuckSince = time.Now()
+						if z.gob {
+							z.commitMu.Lock()
+							z.f.Sync()
+							z.commitMu.Unlock()
+						}
+					}
+					if time.Since(stuckSince) < settleTime {
+						select {
+						case <-time.After(250 * time.Millisecond):
+						case <-j.ctx.Done():
+							break admit
+						}
+						continue
+					}
+					// Still short: this file alone is bigger than the space left.
 					if z.gob && z.plan.Strategy == StratPunch && j.opts.AllowStreaming {
 						if err := z.streamOne(e, send); err != nil {
 							admitErr = err
@@ -516,6 +539,7 @@ admit:
 					break admit
 				}
 			}
+			stuckSince = time.Time{}
 			select {
 			case <-z.events:
 			case <-time.After(150 * time.Millisecond):

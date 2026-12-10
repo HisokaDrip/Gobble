@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/HisokaDrip/Gobble/internal/platform"
 	"github.com/nwaples/rardecode/v2"
@@ -259,13 +260,23 @@ func runRar(j *job) (*Result, error) {
 			if err := r.release(true); err != nil {
 				return err
 			}
-			if free, err = j.free(); err != nil {
-				return err
+			// Give the drive a moment to report the space just given back.
+			for start := time.Now(); ; {
+				if free, err = j.free(); err != nil {
+					return err
+				}
+				if free-r.margin >= int64(n) {
+					return nil
+				}
+				if time.Since(start) > settleTime {
+					return &Error{Kind: KindSpace, File: h.Name, Msg: "not enough free space, even after freeing what has been read"}
+				}
+				select {
+				case <-time.After(250 * time.Millisecond):
+				case <-j.ctx.Done():
+					return j.ctx.Err()
+				}
 			}
-			if free-r.margin < int64(n) {
-				return &Error{Kind: KindSpace, File: h.Name, Msg: "not enough free space, even after freeing what has been read"}
-			}
-			return nil
 		})
 		if err == nil && h.UnPackedSize >= 1<<20 {
 			err = out.Sync()
