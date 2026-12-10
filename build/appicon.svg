@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A1E4A"/>
+      <stop offset="1" stop-color="#0D0F1A"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#FFC04D"/>
+      <stop offset="0.55" stop-color="#FF8A3D"/>
+      <stop offset="1" stop-color="#F2513A"/>
+    </linearGradient>
+    <linearGradient id="lid" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFE08A"/>
+      <stop offset="1" stop-color="#FFB547"/>
+    </linearGradient>
+    <linearGradient id="crumb" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6CFFD2"/>
+      <stop offset="1" stop-color="#18C79A"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.28" r="0.6">
+      <stop offset="0" stop-color="#7C5CFF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <!-- the bite: three overlapping circles cut from the box's top-right corner -->
+    <mask id="bite" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <circle cx="196" cy="70" r="27" fill="#000"/>
+      <circle cx="170" cy="60" r="17" fill="#000"/>
+      <circle cx="207" cy="98" r="17" fill="#000"/>
+    </mask>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#glow)"/>
+  <rect x="8.5" y="8.5" width="239" height="239" rx="57.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+
+  <g filter="url(#shadow)">
+    <g mask="url(#bite)">
+      <rect x="50" y="62" width="156" height="150" rx="26" fill="url(#box)"/>
+      <!-- lid band -->
+      <rect x="50" y="62" width="156" height="34" rx="26" fill="url(#lid)"/>
+      <rect x="50" y="80" width="156" height="16" fill="url(#lid)"/>
+      <!-- zipper teeth -->
+      <g fill="#7A2E14" fill-opacity="0.55">
+        <rect x="118" y="100" width="10" height="7" rx="2"/>
+        <rect x="128" y="111" width="10" height="7" rx="2"/>
+        <rect x="118" y="122" width="10" height="7" rx="2"/>
+        <rect x="128" y="133" width="10" height="7" rx="2"/>
+        <rect x="118" y="144" width="10" height="7" rx="2"/>
+        <rect x="128" y="155" width="10" height="7" rx="2"/>
+        <rect x="118" y="166" width="10" height="7" rx="2"/>
+        <rect x="128" y="177" width="10" height="7" rx="2"/>
+        <rect x="118" y="188" width="10" height="7" rx="2"/>
+      </g>
+      <!-- zipper pull -->
+      <rect x="115" y="70" width="26" height="30" rx="8" fill="#7A2E14" fill-opacity="0.85"/>
+      <rect x="122" y="77" width="12" height="16" rx="4" fill="#FFD27A"/>
+    </g>
+  </g>
+
+  <!-- crumbs flying out of the bite -->
+  <g filter="url(#shadow)">
+    <rect x="200" y="40" width="20" height="20" rx="5" fill="url(#crumb)" transform="rotate(18 210 50)"/>
+    <rect x="223" y="74" width="13" height="13" rx="3.5" fill="url(#crumb)" transform="rotate(-14 229 80)" opacity="0.9"/>
+    <rect x="178" y="24" width="10" height="10" rx="3" fill="url(#crumb)" transform="rotate(30 183 29)" opacity="0.75"/>
+  </g>
+</svg>

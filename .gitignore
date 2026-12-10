@@ -1,0 +1,6 @@
+/Gobble.exe
+/gobble-cli.exe
+/gobble-cli
+/devserver
+*.syso.tmp
+/build/bin/

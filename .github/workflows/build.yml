@@ -1,0 +1,152 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      # Modules come straight from GitHub (golang.org/x is mapped to its
+      # GitHub mirrors in go.mod), so builds don't depend on the Go proxy.
+      GOPROXY: direct
+      GOSUMDB: "off"
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: "Unit tests on real NTFS (sparse files, punching, resume)"
+        run: go test -count=1 -v ./internal/...
+
+      - name: Build Gobble.exe and gobble-cli.exe
+        run: |
+          go build -trimpath -tags desktop,production -ldflags "-s -w -H windowsgui" -o Gobble.exe .
+          go build -trimpath -o gobble-cli.exe ./cmd/gobble-cli
+
+      - name: Check the executable
+        shell: pwsh
+        run: |
+          $f = Get-Item Gobble.exe
+          "Size: {0:N1} MB" -f ($f.Length / 1MB)
+          $v = $f.VersionInfo
+          "Product: $($v.ProductName) $($v.ProductVersion)"
+          if ($v.ProductName -ne "Gobble") { throw "version info missing" }
+
+      - name: Make real RAR archives with WinRAR
+        shell: pwsh
+        run: |
+          choco install winrar -y --no-progress | Out-Null
+          $rar = "C:\Program Files\WinRAR\Rar.exe"
+          if (!(Test-Path $rar)) { throw "WinRAR not installed" }
+          python tools/citest.py make-tree "$env:RUNNER_TEMP\tree" 24 "$env:RUNNER_TEMP\tree.json"
+          $fx = "$env:RUNNER_TEMP\rarfx"
+          New-Item -ItemType Directory $fx | Out-Null
+          Push-Location "$env:RUNNER_TEMP\tree"
+          & $rar a -idq -r -ma5 -m3       "$fx\rar5-plain.rar" Game
+          & $rar a -idq -r -ma5 -m5 -s    "$fx\rar5-solid.rar" Game
+          & $rar a -idq -r -ma5 -m3 -v4m  "$fx\rar5-vols.rar"  Game
+          & $rar a -idq -r -ma5 -m3 -s -v4m "$fx\rar5-solidvols.rar" Game
+          & $rar a -idq -r -ma4 -m3       "$fx\rar4-plain.rar" Game
+          & $rar a -idq -r -ma4 -m3 -s -v4m "$fx\rar4-solidvols.rar" Game
+          & $rar a -idq -r -ma5 -m3 -ppassword  "$fx\rar5-psw.rar"  Game
+          & $rar a -idq -r -ma5 -m3 -hppassword "$fx\rar5-hpsw.rar" Game
+          & $rar a -idq -r -ma4 -m3 -hppassword "$fx\rar4-hpsw.rar" Game
+          Pop-Location
+          Get-ChildItem $fx | Format-Table Name, Length
+
+      - name: Extract the WinRAR archives
+        env:
+          GOBBLE_RAR_FIXTURES: ${{ runner.temp }}\rarfx
+        run: go test -count=1 -v -run TestRealRarFixtures ./internal/engine/
+
+      - name: "Real disk test: zip on a 1 GB NTFS drive that's too small to extract normally"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vhd = "$env:RUNNER_TEMP\ntfs.vhdx"
+          "create vdisk file=`"$vhd`" maximum=1024 type=expandable`nselect vdisk file=`"$vhd`"`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick label=GOBBLE`nassign letter=G" | Set-Content "$env:RUNNER_TEMP\dp1.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\dp1.txt" | Out-Null
+          python tools/citest.py make-zip G:\Downloads\Game.zip 700 "$env:RUNNER_TEMP\zip.json"
+          Get-PSDrive G | Format-Table Name, Used, Free
+          $plan = (.\gobble-cli.exe analyze G:\Downloads\Game.zip -o G:\Games\Game | ConvertFrom-Json).plan
+          $plan | Format-List strategy, free, normalNeed, gobbleNeed, fitsNormal
+          if ($plan.strategy -ne "punch") { throw "expected punch on NTFS" }
+          if ($plan.free -ge $plan.normalNeed) { throw "test disk isn't tight enough" }
+          .\gobble-cli.exe extract G:\Downloads\Game.zip -o G:\Games\Game -margin 32
+          if ($LASTEXITCODE -ne 0) { throw "extract failed" }
+          python tools/citest.py verify "$env:RUNNER_TEMP\zip.json" G:\Games\Game
+          if ($LASTEXITCODE -ne 0) { throw "verify failed" }
+          if (Test-Path G:\Downloads\Game.zip) { throw "archive should be gone" }
+          Get-PSDrive G | Format-Table Name, Used, Free
+
+      - name: "Real disk test: multi-part rar on the same small NTFS drive"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Recurse -Force G:\Games
+          python tools/citest.py make-tree "$env:RUNNER_TEMP\bigtree" 600 "$env:RUNNER_TEMP\rar.json"
+          Push-Location "$env:RUNNER_TEMP\bigtree"
+          & "C:\Program Files\WinRAR\Rar.exe" a -idq -r -ma5 -m1 -v100m G:\Downloads\Game.rar Game
+          Pop-Location
+          Get-ChildItem G:\Downloads | Format-Table Name, Length
+          $plan = (.\gobble-cli.exe analyze G:\Downloads\Game.part2.rar -o G:\Games\Game | ConvertFrom-Json).plan
+          $plan | Format-List strategy, free, normalNeed, gobbleNeed, fitsNormal
+          if ($plan.free -ge $plan.normalNeed) { throw "test disk isn't tight enough" }
+          .\gobble-cli.exe extract G:\Downloads\Game.part2.rar -o G:\Games\Game -margin 32
+          if ($LASTEXITCODE -ne 0) { throw "extract failed" }
+          python tools/citest.py verify "$env:RUNNER_TEMP\rar.json" G:\Games\Game
+          if ($LASTEXITCODE -ne 0) { throw "verify failed" }
+          if (Get-ChildItem G:\Downloads\*.rar) { throw "rar parts should be gone" }
+
+      - name: "Real disk test: zip on a 1 GB exFAT drive (archive cut from its end)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vhd = "$env:RUNNER_TEMP\exfat.vhdx"
+          "create vdisk file=`"$vhd`" maximum=1024 type=expandable`nselect vdisk file=`"$vhd`"`nattach vdisk`ncreate partition primary`nformat fs=exfat quick label=GOBBLEX`nassign letter=H" | Set-Content "$env:RUNNER_TEMP\dp2.txt" -Encoding ascii
+          diskpart /s "$env:RUNNER_TEMP\dp2.txt" | Out-Null
+          python tools/citest.py make-zip H:\Downloads\Game.zip 700 "$env:RUNNER_TEMP\zipx.json"
+          $plan = (.\gobble-cli.exe analyze H:\Downloads\Game.zip -o H:\Games\Game | ConvertFrom-Json).plan
+          $plan | Format-List strategy, free, normalNeed, gobbleNeed, fitsNormal
+          if ($plan.strategy -ne "truncate") { throw "expected truncate on exFAT" }
+          if ($plan.free -ge $plan.normalNeed) { throw "test disk isn't tight enough" }
+          .\gobble-cli.exe extract H:\Downloads\Game.zip -o H:\Games\Game -margin 32
+          if ($LASTEXITCODE -ne 0) { throw "extract failed" }
+          python tools/citest.py verify "$env:RUNNER_TEMP\zipx.json" H:\Games\Game
+          if ($LASTEXITCODE -ne 0) { throw "verify failed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gobble-windows-x64
+          path: |
+            Gobble.exe
+            gobble-cli.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Gobble.exe
+            gobble-cli.exe
+          generate_release_notes: true

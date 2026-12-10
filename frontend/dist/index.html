@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gobble</title>
+  <link rel="icon" href="img/logo.svg">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <img src="img/logo.svg" alt="">
+        <div><strong>Gobble</strong><span>extract big archives without double the space</span></div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="sound" type="button" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>
+          <span>Sounds on</span>
+        </button>
+        <span class="ver" id="ver"></span>
+      </div>
+    </header>
+    <main id="main" aria-live="off">
+      <div class="view" id="view"></div>
+    </main>
+  </div>
+  <div id="say" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="shout" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
+  <div id="modal"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
