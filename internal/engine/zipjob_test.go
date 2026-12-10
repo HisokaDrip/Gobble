@@ -370,7 +370,8 @@ func TestSafeRelPath(t *testing.T) {
 }
 
 func TestFirstVolumeAndStem(t *testing.T) {
-	if got := FirstVolume("/d/Game.part07.rar"); got != "/d/Game.part01.rar" {
+	in := filepath.Join("d", "Game.part07.rar")
+	if got := FirstVolume(in); got != filepath.Join("d", "Game.part01.rar") {
 		t.Fatal(got)
 	}
 	if got := ArchiveStem("/d/Game.part1.rar"); got != "Game" {
