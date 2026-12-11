@@ -319,6 +319,7 @@ async function start() {
   if (started && started.error) return errorView(started.error);
   S.running = true;
   S.kind = info.kind;
+  S.runVerify = S.verify && !info.resume;
   S.lastTenth = -1;
   S.lastPhase = '';
   S.spark = [];
@@ -402,11 +403,39 @@ function runView(gob) {
         <span class="spacer"></span>
         <button class="btn ghost" id="say-now" type="button">Read progress</button>
       </div>
+      <p class="spoken" id="spoken" aria-hidden="true"></p>
     </div>`, '#run-h');
-  say(gob ? 'Started. Gobble is checking the archive, then extracting and eating it.' : 'Started extracting.');
+  say(S.runVerify
+    ? `Started. Step 1 checks the whole archive, step 2 ${gob ? 'extracts and eats it' : 'extracts it'}. Each step goes to 100 percent.`
+    : (gob ? 'Started extracting and eating the archive.' : 'Started extracting.'));
   $('#pause').addEventListener('click', togglePause);
   $('#stop').addEventListener('click', stop);
-  $('#say-now').addEventListener('click', () => say(S.lastSpoken || 'Starting'));
+  $('#say-now').addEventListener('click', readProgress);
+}
+
+// Read progress: through the screen reader if one is running, otherwise out
+// loud with the Windows voice. The text also shows under the buttons.
+async function readProgress() {
+  const text = S.lastSpoken || 'Starting';
+  const line = $('#spoken');
+  if (line) {
+    line.textContent = text;
+    clearTimeout(S.spokenTimer);
+    S.spokenTimer = setTimeout(() => { const l = $('#spoken'); if (l) l.textContent = ''; }, 12000);
+  }
+  let reader = false;
+  try { reader = await api.ScreenReader(); } catch { /* old host */ }
+  if (reader) return say(text, true);
+  let spoke = false;
+  try { spoke = await api.Speak(text); } catch { /* no voice */ }
+  if (!spoke && 'speechSynthesis' in window) {
+    try {
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+      spoke = true;
+    } catch { /* no voices */ }
+  }
+  if (!spoke) say(text, true);
 }
 
 let paused = false;
@@ -441,6 +470,9 @@ function onProgress(p) {
   const gob = S.gobble;
   let phase = PHASES[p.phase] || p.phase;
   if (p.phase === 'extract' && gob) phase = p.streaming ? 'Extracting a huge file' : 'Extracting and eating';
+  // With the check on there are two passes, each going to 100%: say which.
+  if (S.runVerify && p.phase === 'verify') phase = `Step 1 of 2: ${phase}`;
+  if (S.runVerify && p.phase === 'extract') phase = `Step 2 of 2: ${phase}`;
   if (p.paused) phase = 'Paused';
   const percent = pct(p.done, p.total);
   const whole = Math.floor(percent);
@@ -478,8 +510,8 @@ function onProgress(p) {
   if (p.phase !== S.lastPhase) {
     S.lastPhase = p.phase;
     S.lastTenth = -1;
-    if (p.phase === 'extract') say(gob ? 'Archive checked. Now extracting and eating it.' : 'Now extracting.');
-    if (p.phase === 'verify') say('Checking the archive. Nothing is deleted during this step.');
+    if (p.phase === 'extract') say(S.runVerify ? (gob ? 'Step 2 of 2. Archive checked. Now extracting and eating it.' : 'Step 2 of 2. Archive checked. Now extracting.') : (gob ? 'Now extracting and eating the archive.' : 'Now extracting.'));
+    if (p.phase === 'verify') say('Step 1 of 2. Checking the archive. Nothing is deleted during this step.');
   }
   const tenth = Math.floor(percent / 10);
   if (tenth > S.lastTenth && tenth > 0 && tenth < 10 && !p.paused) {

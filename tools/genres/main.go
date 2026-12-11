@@ -12,7 +12,7 @@ import (
 	"github.com/tc-hib/winres/version"
 )
 
-const ver = "1.0.1"
+const ver = "1.0.2"
 
 func main() {
 	rs := winres.ResourceSet{}

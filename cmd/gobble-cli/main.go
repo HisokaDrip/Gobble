@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/pprof"
 	"strings"
 
 	"github.com/HisokaDrip/Gobble/internal/engine"
@@ -39,7 +40,16 @@ func main() {
 	marginMB := fs.Int64("margin", 0, "free space to always leave, in MB (0 = automatic)")
 	del := fs.Bool("delete", false, "with -normal: delete the archive when done")
 	quiet := fs.Bool("q", false, "no progress output")
+	cpuprofile := fs.String("cpuprofile", "", "write a CPU profile to this file (for speed work)")
 	fs.Parse(os.Args[3:])
+	if *cpuprofile != "" {
+		f, err := os.Create(*cpuprofile)
+		if err != nil {
+			fail(err)
+		}
+		pprof.StartCPUProfile(f)
+		defer pprof.StopCPUProfile()
+	}
 
 	info, err := engine.Analyze(archive, *pw, *out)
 	if err != nil {
