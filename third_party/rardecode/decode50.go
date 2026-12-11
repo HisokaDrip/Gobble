@@ -276,8 +276,24 @@ func (d *decoder50) decodeOffset(dr *decodeReader, i int) error {
 }
 
 func (d *decoder50) fill(dr *decodeReader) error {
+	h, br := &d.mainDecoder, &d.br
 	for dr.notFull() {
-		sym, err := d.mainDecoder.readSym5(&d.br)
+		// Gobble: the common case of readSym5, written out here so it
+		// doesn't cost a function call per symbol.
+		var sym int
+		var err error
+		fast := false
+		if br.n >= maxCodeLength {
+			v := uint16(br.v>>(br.n-maxCodeLength)) & (1<<maxCodeLength - 1)
+			if v < h.quickLimit {
+				e := h.quick[(v>>h.quickShift)&(maxQuickSize-1)]
+				br.n -= uint8(e)
+				sym, fast = int(e>>8), true
+			}
+		}
+		if !fast {
+			sym, err = h.readSym5Slow(br)
+		}
 		if err == nil {
 			switch {
 			case sym < 256:

@@ -24,6 +24,11 @@ type huffmanDecoder struct {
 	quickbits uint8
 	quicklen  [maxQuickSize]uint8
 	quicksym  [maxQuickSize]uint16
+
+	// Gobble: the quick table packed as symbol<<8 | length, for readSym5.
+	quick      [maxQuickSize]uint32
+	quickLimit uint16
+	quickShift uint8
 }
 
 func (h *huffmanDecoder) init(codeLengths []byte) {
@@ -86,7 +91,10 @@ func (h *huffmanDecoder) init(codeLengths []byte) {
 		} else {
 			h.quicksym[i] = 0
 		}
+		h.quick[i] = uint32(h.quicksym[i])<<8 | uint32(bits)
 	}
+	h.quickLimit = h.limit[h.quickbits]
+	h.quickShift = maxCodeLength - h.quickbits
 }
 
 func (h *huffmanDecoder) readSym(r bitReader) (int, error) {
@@ -135,8 +143,21 @@ func (h *huffmanDecoder) readSym(r bitReader) (int, error) {
 	return int(h.symbol[pos]), nil
 }
 
-// readSym5 is readSym for RAR5 without the interface call per symbol.
+// readSym5 is readSym for RAR5 without the interface call per symbol. The
+// common case is kept small so the compiler inlines it into the decode loop.
 func (h *huffmanDecoder) readSym5(r *rar5BitReader) (int, error) {
+	if r.n >= maxCodeLength {
+		v := uint16(r.v>>(r.n-maxCodeLength)) & (1<<maxCodeLength - 1)
+		if v < h.quickLimit {
+			e := h.quick[(v>>h.quickShift)&(maxQuickSize-1)]
+			r.n -= uint8(e)
+			return int(e >> 8), nil
+		}
+	}
+	return h.readSym5Slow(r)
+}
+
+func (h *huffmanDecoder) readSym5Slow(r *rar5BitReader) (int, error) {
 	if r.n < maxCodeLength {
 		if err := r.fill(maxCodeLength); err != nil {
 			if err != io.EOF {
@@ -146,10 +167,10 @@ func (h *huffmanDecoder) readSym5(r *rar5BitReader) (int, error) {
 		}
 	}
 	v := uint16(r.v>>(r.n-maxCodeLength)) & (1<<maxCodeLength - 1)
-	if v < h.limit[h.quickbits&maxCodeLength] {
-		i := (v >> (maxCodeLength - h.quickbits)) & (maxQuickSize - 1)
-		r.n -= h.quicklen[i]
-		return int(h.quicksym[i]), nil
+	if v < h.quickLimit {
+		e := h.quick[(v>>h.quickShift)&(maxQuickSize-1)]
+		r.n -= uint8(e)
+		return int(e >> 8), nil
 	}
 	bits := h.min
 	for ; bits < maxCodeLength; bits++ {
