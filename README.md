@@ -2,87 +2,65 @@
 
 <h1 align="center">Gobble</h1>
 
-<p align="center"><b>Extract big .zip and .rar archives without needing double the space.</b><br>
-Gobble deletes each part of the archive as soon as the files inside it are safely extracted.</p>
+<p align="center"><b>Unzip big .zip and .rar files, even when your disk is almost full.</b></p>
 
 <p align="center"><img src="docs/screenshots/plan.png" width="760" alt="Space check: a normal extract needs 2.9 GB but the drive has 2.3 GB free; Gobble needs about 1.5 GB, so it fits"></p>
 
 ## The problem
 
-You download a 50 GB game archive. It unpacks to 70 GB. You have 80 GB free before the download, so 30 GB after it. A normal extractor needs room for the archive **and** everything inside it (50 + 70 = 120 GB), so it fails, even though the files alone would fit.
+You download a 50 GB game. It unzips to 70 GB.
+A normal app needs space for both: 50 + 70 = 120 GB.
+If you don't have that much free space, it fails.
 
-Gobble needs roughly *extracted size minus archive size*, plus whatever the biggest file needs while it's being written. In this example that's about **20 GB**, so it fits in the 30 GB you have.
+## How Gobble works
 
-## How it works
+Gobble eats the archive while it unzips it.
 
-1. **Space check.** Before doing anything, Gobble works out exactly how much free space it needs and tells you whether it fits.
-2. **Check pass (recommended).** It decodes the whole archive once without writing anything, so a damaged download or wrong password is caught while the archive is still complete.
-3. **Extract and eat.** Each file is written, checksum-verified (CRC32 / BLAKE2 / AES-HMAC) and flushed to disk. Only then is the part of the archive it came from freed:
-   - On **NTFS** (normal Windows drives), that range of the archive file is deallocated in place (`FSCTL_SET_ZERO_DATA` on a sparse file), so any part can be freed in any order.
-   - On **FAT32/exFAT** (USB drives), the archive is processed from the end and cut shorter as it goes.
-   - For **multi-part rar** archives, each finished `.partN.rar` is deleted; on NTFS the part being read is also freed behind the read position.
-4. **Resume.** Zip jobs keep a small journal next to the archive (`Game.zip.gobble`). If the PC crashes or you stop, open the same archive again and Gobble carries on, even after the zip's own index has been freed.
+1. It takes one file out of the archive.
+2. It saves the file and checks that it is correct.
+3. It writes "done" in a small notebook.
+4. It deletes that part of the archive.
+
+So the archive gets smaller while your files get bigger.
+At the end, only your files are left.
+You only need a little free space, not double.
+
+If your PC turns off in the middle, open the same zip again. Gobble reads its notebook and carries on.
+
+## How to use it
+
+1. Download **Gobble.exe** from [Releases](../../releases). No install needed.
+2. Open it. Drag your .zip or .rar onto the window, or press **Ctrl+O**.
+3. Gobble checks your free space and tells you if it fits.
+4. Choose where to put the files, or keep the folder it suggests.
+5. Press **Gobble it**.
+
+The bar goes to 100% two times:
+- **Step 1** checks the whole archive. Nothing is deleted yet.
+- **Step 2** unzips it and eats the archive.
+
+Want to keep the archive? Turn off **Eat the archive**.
+
+Works with a screen reader. Press **Read progress** any time to hear how far it is.
 
 | | |
 |---|---|
 | ![Home](docs/screenshots/home.png) | ![Extracting](docs/screenshots/progress.png) |
 | ![Space check](docs/screenshots/plan.png) | ![Done](docs/screenshots/done.png) |
 
-## Download
+Works with .zip and .rar (also .rar files split into parts). Not .7z yet.
 
-Get **Gobble.exe** from [Releases](../../releases). There's nothing to install: double-click it, then choose an archive or drag one onto the window. You can also right-click an archive and use *Open with → Gobble*.
+## Problems I faced
 
-## Features
+- **Deleting part of a file.** Windows can only free space when you delete a whole file. I used a special Windows feature (sparse files) that frees the middle of a file.
+- **USB drives are different.** They don't have that feature. So on USB drives Gobble starts from the end of the archive and cuts it shorter. Windows didn't give the space back until the file was closed, so I had to tell it the new size myself.
+- **"Disk full" by mistake.** Windows sometimes said the disk was full right after space was freed. Now Gobble waits a moment and tries again.
+- **Not losing files.** If the PC crashes, no file should be lost. So Gobble always saves the file first and only then deletes that part of the archive.
+- **The zip's list of files gets eaten too.** It sits at the end of the zip. Gobble saves its own copy first, so it can still carry on after a crash.
+- **RAR can't carry on after a crash.** RAR must be read from start to end in one go. That's why Gobble checks the whole archive first.
+- **Speed.** My first version unzipped RAR 6 times slower than WinRAR. I measured where the time went and made it about 3 times faster.
+- **Testing on real Windows.** Every change is tested on GitHub's Windows machines. They make small 1 GB drives that are too small for a normal app, and Gobble must still work.
 
-- **Zip:** Store, Deflate, Deflate64, BZip2, LZMA, XZ and Zstandard; zip64; ZipCrypto and AES-256 passwords; self-extractor stubs.
-- **Rar:** RAR 2.9 to 5, solid archives, multi-part (`.part1.rar` or `.r00`), encrypted files and encrypted file names.
-- **Space check** comparing your free space, what a normal extractor needs, and what Gobble needs.
-- **Live view:** archive shrinking, files growing, free space over time, speed and time left.
-- **Pause, stop and resume.** Files that are already finished are never touched again.
-- **Safe paths:** names that try to escape the output folder (`..\..\`), links and reserved Windows names are handled.
-- **Screen-reader friendly:**
-  - Every control is labelled.
-  - Focus moves to the heading of each new screen.
-  - Progress is announced every 10%.
-  - A *Read progress* button speaks a full status.
-  - Ctrl+O opens a file.
-  - Sounds play when a job finishes or fails (can be switched off).
-- **Command line:** `gobble-cli.exe extract Game.zip -o D:\Games\Game` (see `gobble-cli.exe` with no arguments).
+## Credits
 
-## Good to know
-
-- Eaten parts of the archive are **permanently deleted**, not sent to the Recycle Bin. That's the whole point: the Recycle Bin wouldn't free any space.
-- Keep the PC on while a **rar** is being eaten. A rar can only be read front to back, so an interrupted rar job can't be resumed (the files finished so far stay). Zip jobs always resume.
-- If a single file inside the zip is bigger than your free space, Gobble can free that file's compressed data while writing it, but only if you allow it, because an interruption during that file would lose it.
-- Not supported: 7z, split zips (`.z01` / `.zip.001`), RAR 1.5 and RAR 2.0 encryption.
-
-## How it's tested
-
-GitHub Actions runs everything on real Windows:
-
-- Unit tests on NTFS.
-- WinRAR-made archives: rar5, solid, multi-part and encrypted.
-- Real disk tests: Gobble creates small 1 GB NTFS and exFAT virtual disks, fills each with an archive that is too big to extract normally, then checks that every extracted file matches byte for byte.
-- Speed: the same 1.5 GB archives are extracted by Gobble, WinRAR and 7-Zip, and Gobble's output is checked against the original files.
-
-The engine tests also simulate a nearly full drive and fail if peak usage ever exceeds the limit. They cover:
-- crashes and resuming
-- damaged archives (the archive must be left untouched)
-- every compression method
-
-## Building
-
-Go 1.24, no CGO, no Node build step (the UI is plain HTML/CSS/JS in `frontend/dist`).
-
-```
-go run ./tools/genres                     # icon + version info (already committed)
-go build -tags desktop,production -ldflags "-s -w -H windowsgui" -o Gobble.exe .
-go build -o gobble-cli.exe ./cmd/gobble-cli
-go test ./internal/...
-```
-
-`go run ./cmd/devserver` serves the UI in a normal browser for development.
-
-## License
-
-MIT. The Deflate64 decoder in `internal/deflate64` is adapted from Go's `compress/flate` (BSD license, included). RAR decoding uses a copy of [rardecode](https://github.com/nwaples/rardecode) (BSD-2-Clause) in `third_party/rardecode`, changed to decode RAR5 faster (see `GOBBLE.md` there).
+MIT license. RAR support uses a changed copy of [rardecode](https://github.com/nwaples/rardecode) (BSD-2-Clause). The Deflate64 code is based on Go's `compress/flate` (BSD).
