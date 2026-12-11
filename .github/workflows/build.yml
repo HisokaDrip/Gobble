@@ -163,8 +163,12 @@ jobs:
             T "WinRAR test only ($k rar)"                 { & $rar t -idq "$b\$k.rar" }
             T "WinRAR extract ($k rar)"                   { & $rar x -idq -o+ "$b\$k.rar" "$b\out\" }
             T "Gobble extract, no check, keep ($k rar)"   { .\gobble-cli.exe extract "$b\$k.rar" -o "$b\out" -normal -no-verify -q -cpuprofile "$b\$k.prof" }
+            python tools/citest.py verify "$b\src.json" "$b\out" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Gobble's $k rar output doesn't match the original files" }
             Copy-Item "$b\$k.rar" "$b\eat.rar"
             T "Gobble check + extract + eat ($k rar)"     { .\gobble-cli.exe extract "$b\eat.rar" -o "$b\out" -q }
+            python tools/citest.py verify "$b\src.json" "$b\out" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Gobble's eaten $k rar output doesn't match the original files" }
           }
           T "7-Zip extract (zip)"                         { 7z x -bso0 -bsp0 -y "-o$b\out" "$b\game.zip" }
           T "Gobble extract, no check, keep (zip)"        { .\gobble-cli.exe extract "$b\game.zip" -o "$b\out" -normal -no-verify -q -cpuprofile "$b\zip.prof" }

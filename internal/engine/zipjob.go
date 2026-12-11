@@ -44,6 +44,7 @@ type zipRunner struct {
 	plan    *zipPlan
 	st      *logState
 	gob     bool
+	durable bool // files must be on disk before archive space is freed or the archive deleted
 	fr      *zipFreer
 	jl      *journalLog
 	cluster int64
@@ -87,6 +88,7 @@ func runZip(j *job) (*Result, error) {
 	info := j.info
 	z := &zipRunner{j: j, path: info.Path, gob: j.gobbling(), events: make(chan struct{}, 1), inflight: map[*flight]struct{}{}}
 	z.res = &Result{Strategy: info.Plan.Strategy}
+	z.durable = z.gob || j.opts.DeleteArchive
 	if !z.gob && info.Plan.Strategy != StratOther {
 		z.res.Strategy = StratNormal
 	}
@@ -100,7 +102,7 @@ func runZip(j *job) (*Result, error) {
 	if resumed {
 		z.plan, z.st = info.plan, info.log
 		j.opts.OutDir = z.plan.OutDir // finished files already live there
-		z.gob = true
+		z.gob, z.durable = true, true
 		z.res.Strategy = z.plan.Strategy
 	} else {
 		a := info.zip
@@ -428,6 +430,25 @@ func (z *zipRunner) extractAll(todo []*zipr.Entry, lost []*zipr.Entry) error {
 		e  *zipr.Entry
 		fl *flight
 	}
+	// Syncers flush finished files to disk in parallel, so extraction never
+	// waits for the drive. Until a file is flushed its archive space isn't freed.
+	syncCh := make(chan zipDone, 4096)
+	var syncWG sync.WaitGroup
+	for i := 0; i < syncers; i++ {
+		syncWG.Add(1)
+		go func() {
+			defer syncWG.Done()
+			for d := range syncCh {
+				if err := syncPath(d.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					d.err = &fileErr{d.e.Name, err}
+				}
+				d.synced = true
+				results <- d
+				z.signal()
+			}
+		}()
+	}
+
 	taskCh := make(chan task)
 	var wg sync.WaitGroup
 	for w := 0; w < j.opts.Workers; w++ {
@@ -439,7 +460,12 @@ func (z *zipRunner) extractAll(todo []*zipr.Entry, lost []*zipr.Entry) error {
 				z.mu.Lock()
 				delete(z.inflight, t.fl)
 				z.mu.Unlock()
-				send(d)
+				if d.err == nil && !d.synced && d.e.USize >= 1<<20 {
+					z.pending.Add(1)
+					syncCh <- d
+				} else {
+					send(d)
+				}
 				z.signal()
 			}
 		}()
@@ -550,6 +576,8 @@ admit:
 	}
 	close(taskCh)
 	wg.Wait()
+	close(syncCh)
+	syncWG.Wait()
 	close(results)
 	commitErr := <-commitDone
 	switch {
@@ -599,11 +627,9 @@ func (z *zipRunner) extractOne(e *zipr.Entry, fl *flight) zipDone {
 	// Count bytes as written only once they are, so the scheduler never
 	// under-reserves space for a file that's still being written.
 	_, err = j.copyOut(out, rc, *bp, nil, func(n int) { fl.written.Add(int64(n)) })
-	synced := false
-	if err == nil && e.USize >= 1<<20 {
-		err = out.Sync()
-		synced = true
-	}
+	// Flushing to disk happens off the extraction path (see syncers), and
+	// only when the archive will be freed or deleted.
+	synced := !z.durable
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
@@ -703,6 +729,35 @@ func (z *zipRunner) streamOne(e *zipr.Entry, send func(zipDone)) error {
 	return nil
 }
 
+// syncers is how many files are flushed to disk at once.
+const syncers = 4
+
+// syncAll flushes files to disk, several at a time.
+func syncAll(ds []zipDone) error {
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+		sem   = make(chan struct{}, 8)
+	)
+	for _, d := range ds {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(d zipDone) {
+			defer func() { <-sem; wg.Done() }()
+			if err := syncPath(d.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				mu.Lock()
+				if first == nil {
+					first = &fileErr{d.e.Name, err}
+				}
+				mu.Unlock()
+			}
+		}(d)
+	}
+	wg.Wait()
+	return first
+}
+
 func syncPath(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
@@ -745,12 +800,14 @@ func (z *zipRunner) commitLoop(results <-chan zipDone) error {
 			return nil
 		}
 		if urgent {
+			var todo []zipDone
 			for _, d := range ready {
 				if !d.synced && d.path != "" {
-					if err := syncPath(d.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-						return &fileErr{d.e.Name, err}
-					}
+					todo = append(todo, d)
 				}
+			}
+			if err := syncAll(todo); err != nil {
+				return err
 			}
 		}
 		idx := make([]int, len(ready))

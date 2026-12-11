@@ -73,11 +73,69 @@ type rarRunner struct {
 	margin   int64
 	cluster  int64
 	freedAny bool
+
+	// Finished files are flushed to disk in the background; the archive is
+	// only freed once everything before that point has been flushed.
+	durable     bool
+	syncCh      chan string
+	syncWG      sync.WaitGroup
+	syncMu      sync.Mutex
+	syncErr     error
+	lastRelease int64 // bytes written when the archive was last freed
 }
+
+func (r *rarRunner) startSyncers() {
+	r.syncCh = make(chan string, 4096)
+	for i := 0; i < syncers; i++ {
+		go func() {
+			for p := range r.syncCh {
+				if err := syncPath(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+					r.syncMu.Lock()
+					if r.syncErr == nil {
+						r.syncErr = err
+					}
+					r.syncMu.Unlock()
+				}
+				r.syncWG.Done()
+			}
+		}()
+	}
+}
+
+// flushed waits until every finished file has reached the disk.
+func (r *rarRunner) flushed() error {
+	if r.syncCh == nil {
+		return nil
+	}
+	r.syncWG.Wait()
+	r.syncMu.Lock()
+	defer r.syncMu.Unlock()
+	return r.syncErr
+}
+
+// releaseDue says whether to free the archive now, at a file boundary.
+// Freeing costs a disk flush, so it's done in steps of a few GB, or sooner
+// when free space gets low.
+func (r *rarRunner) releaseDue() bool {
+	if r.j.written.Load()-r.lastRelease >= releaseStep {
+		return true
+	}
+	free, err := r.j.free()
+	return err != nil || free-r.margin < lowWater
+}
+
+const (
+	releaseStep = 2 << 30
+	lowWater    = 1 << 30
+)
 
 // release frees everything already read: finished parts are deleted and, when
 // punching, the read part of the current one is deallocated.
 func (r *rarRunner) release(urgent bool) error {
+	if err := r.flushed(); err != nil {
+		return err
+	}
+	r.lastRelease = r.j.written.Load()
 	r.fsys.mu.Lock()
 	vols := append([]*volFile(nil), r.fsys.vols...)
 	r.fsys.mu.Unlock()
@@ -161,6 +219,11 @@ func runRar(j *job) (*Result, error) {
 	r := &rarRunner{j: j, gob: j.gobbling(), cluster: info.Drive.Cluster, margin: j.opts.Margin}
 	if r.margin <= 0 {
 		r.margin = info.Plan.Margin
+	}
+	r.durable = r.gob || j.opts.DeleteArchive
+	if r.durable {
+		r.startSyncers()
+		defer close(r.syncCh)
 	}
 	res := &Result{Strategy: info.Plan.Strategy}
 	if !r.gob && info.Plan.Strategy != StratOther {
@@ -278,9 +341,6 @@ func runRar(j *job) (*Result, error) {
 				}
 			}
 		})
-		if err == nil && h.UnPackedSize >= 1<<20 {
-			err = out.Sync()
-		}
 		if cerr := out.Close(); err == nil {
 			err = cerr
 		}
@@ -292,7 +352,11 @@ func runRar(j *job) (*Result, error) {
 			os.Chtimes(path, h.ModificationTime, h.ModificationTime)
 		}
 		j.files.Add(1)
-		if r.gob {
+		if r.durable && h.UnPackedSize >= 1<<20 {
+			r.syncWG.Add(1)
+			r.syncCh <- path
+		}
+		if r.gob && r.releaseDue() {
 			if err := r.release(false); err != nil {
 				return fail(err, h.Name)
 			}
@@ -304,6 +368,10 @@ func runRar(j *job) (*Result, error) {
 	res.Bytes = j.written.Load()
 	res.Files = int(j.files.Load())
 	if r.gob || j.opts.DeleteArchive {
+		// Everything must be on disk before the archive goes.
+		if err := r.flushed(); err != nil {
+			return res, ioError(err, info.Path, false, false)
+		}
 		for _, v := range info.Volumes {
 			if err := os.Remove(v); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return res, ioError(err, v, false, false)

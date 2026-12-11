@@ -3,6 +3,7 @@ module github.com/HisokaDrip/Gobble
 go 1.24.0
 
 replace (
+	github.com/nwaples/rardecode/v2 => ./third_party/rardecode
 	golang.org/x/crypto => github.com/golang/crypto v0.33.0
 	golang.org/x/image => github.com/golang/image v0.12.0
 	golang.org/x/mod => github.com/golang/mod v0.23.0
