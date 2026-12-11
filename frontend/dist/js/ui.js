@@ -61,14 +61,8 @@ export function icon(name) {
 }
 
 // --- screen reader announcements -------------------------------------------
-let sayTimer;
-export function say(msg, urgent = false) {
-  const el = document.getElementById(urgent ? 'shout' : 'say');
-  el.textContent = '';
-  clearTimeout(sayTimer);
-  // a fresh text node after a tick makes screen readers repeat identical text
-  sayTimer = setTimeout(() => { el.textContent = msg; }, 60);
-}
+// Gobble makes no speech; kept so callers stay simple.
+export function say() {}
 
 // --- views -------------------------------------------------------------------
 export function show(html, focusSel = 'h1') {

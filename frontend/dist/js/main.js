@@ -400,43 +400,15 @@ function runView(gob) {
       <div class="actions">
         <button class="btn" id="pause" type="button" aria-pressed="false">${icon('pause')}<span>Pause</span></button>
         <button class="btn danger" id="stop" type="button">${icon('stop')}Stop</button>
-        <span class="spacer"></span>
-        <button class="btn ghost" id="say-now" type="button">Read progress</button>
       </div>
-      <p class="spoken" id="spoken" aria-hidden="true"></p>
     </div>`, '#run-h');
   say(S.runVerify
     ? `Started. Step 1 checks the whole archive, step 2 ${gob ? 'extracts and eats it' : 'extracts it'}. Each step goes to 100 percent.`
     : (gob ? 'Started extracting and eating the archive.' : 'Started extracting.'));
   $('#pause').addEventListener('click', togglePause);
   $('#stop').addEventListener('click', stop);
-  $('#say-now').addEventListener('click', readProgress);
 }
 
-// Read progress: through the screen reader if one is running, otherwise out
-// loud with the Windows voice. The text also shows under the buttons.
-async function readProgress() {
-  const text = S.lastSpoken || 'Starting';
-  const line = $('#spoken');
-  if (line) {
-    line.textContent = text;
-    clearTimeout(S.spokenTimer);
-    S.spokenTimer = setTimeout(() => { const l = $('#spoken'); if (l) l.textContent = ''; }, 12000);
-  }
-  let reader = false;
-  try { reader = await api.ScreenReader(); } catch { /* old host */ }
-  if (reader) return say(text, true);
-  let spoke = false;
-  try { spoke = await api.Speak(text); } catch { /* no voice */ }
-  if (!spoke && 'speechSynthesis' in window) {
-    try {
-      speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-      spoke = true;
-    } catch { /* no voices */ }
-  }
-  if (!spoke) say(text, true);
-}
 
 let paused = false;
 async function togglePause() {
@@ -486,7 +458,6 @@ function onProgress(p) {
   const bar = $('#pbar');
   bar.setAttribute('aria-valuenow', String(whole));
   bar.setAttribute('aria-valuetext', valuetext);
-  S.lastSpoken = `${valuetext}. Archive left ${bytesSpoken(p.archiveLeft)}. Free space ${bytesSpoken(p.free)}.`;
 
   $('#s-arc').textContent = bytes(p.archiveLeft);
   $('#s-out').textContent = bytes(p.written);
@@ -506,18 +477,6 @@ function onProgress(p) {
   drawSpark();
 
   setTitle(`${whole}% – ${S.info ? S.info.name : 'Gobble'}`);
-  // Speak phase changes and every 10%, not every update.
-  if (p.phase !== S.lastPhase) {
-    S.lastPhase = p.phase;
-    S.lastTenth = -1;
-    if (p.phase === 'extract') say(S.runVerify ? (gob ? 'Step 2 of 2. Archive checked. Now extracting and eating it.' : 'Step 2 of 2. Archive checked. Now extracting.') : (gob ? 'Now extracting and eating the archive.' : 'Now extracting.'));
-    if (p.phase === 'verify') say('Step 1 of 2. Checking the archive. Nothing is deleted during this step.');
-  }
-  const tenth = Math.floor(percent / 10);
-  if (tenth > S.lastTenth && tenth > 0 && tenth < 10 && !p.paused) {
-    S.lastTenth = tenth;
-    say(`${phase}: ${tenth * 10} percent${eta ? `, ${eta} left` : ''}.`);
-  }
 }
 
 function drawSpark() {

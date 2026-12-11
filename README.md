@@ -41,7 +41,7 @@ The bar goes to 100% two times:
 
 Want to keep the archive? Turn off **Eat the archive**.
 
-Works with a screen reader. Press **Read progress** any time to hear how far it is.
+Works with the keyboard and a screen reader. Gobble never talks by itself.
 
 | | |
 |---|---|

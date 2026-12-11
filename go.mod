@@ -17,7 +17,6 @@ replace (
 )
 
 require (
-	github.com/go-ole/go-ole v1.3.0
 	github.com/klauspost/compress v1.18.0
 	github.com/nwaples/rardecode/v2 v2.4.6
 	github.com/tc-hib/winres v0.3.1
@@ -28,6 +27,7 @@ require (
 
 require (
 	github.com/bep/debounce v1.2.1 // indirect
+	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect

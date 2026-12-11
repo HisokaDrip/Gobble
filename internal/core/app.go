@@ -17,7 +17,7 @@ import (
 )
 
 // Version is shown in the window and stamped into the exe.
-const Version = "1.1.0"
+const Version = "1.1.1"
 
 // Host is what the window provides to the app.
 type Host struct {
@@ -78,13 +78,6 @@ func (a *App) PickArchive() string {
 	}
 	return p
 }
-
-// ScreenReader reports whether a screen reader is running, so the window
-// knows whether to announce through it or speak with the Windows voice.
-func (a *App) ScreenReader() bool { return platform.ScreenReaderOn() }
-
-// Speak reads text aloud with the Windows voice; false if there's no voice.
-func (a *App) Speak(text string) bool { return platform.Speak(text) }
 
 // FolderResult is the outcome of choosing or typing an output folder. Path is
 // empty when the person cancelled; Error is a sentence to show them.
