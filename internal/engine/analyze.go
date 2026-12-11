@@ -38,6 +38,7 @@ type Info struct {
 	Drive        platform.Volume `json:"drive"`
 	SameDrive    bool            `json:"sameDrive"`
 	OutDir       string          `json:"outDir"`
+	OutState     string          `json:"outState"` // FolderNew, FolderEmpty or FolderHasFiles
 	Plan         Plan            `json:"plan"`
 	Resume       *ResumeInfo     `json:"resume,omitempty"`
 	Warnings     []string        `json:"warnings"`
@@ -101,6 +102,7 @@ func Analyze(path, password, outDir string) (*Info, error) {
 			outDir = p.OutDir
 		}
 		info.OutDir = outDir
+		info.OutState = FolderState(outDir)
 		info.Volumes = []string{path}
 		info.ArchiveBytes = p.OriginalSize
 		fillZipStats(info, p.Entries)
@@ -116,6 +118,7 @@ func Analyze(path, password, outDir string) (*Info, error) {
 		outDir = DefaultOutDir(path)
 	}
 	info.OutDir = outDir
+	info.OutState = FolderState(outDir)
 
 	switch kind {
 	case "zip":

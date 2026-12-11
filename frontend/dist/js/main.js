@@ -149,7 +149,7 @@ function driveName(info) {
   return r ? `drive ${r}` : 'the drive';
 }
 
-function plan() {
+function plan({ focus = '#plan-h', quiet = false, outError = '' } = {}) {
   const info = S.info;
   const p = info.plan;
   setTitle(`${info.name} – Gobble`);
@@ -157,7 +157,7 @@ function plan() {
   const gob = S.gobble && canGobble;
   const v = verdict(info);
   const needStream = gob && p.needsStreaming && !info.resume;
-  const startOk = v.fits && (!needStream || S.allowStreaming) && (!info.encrypted || S.password || info.resume) && !info.unsupported?.length;
+  const startOk = v.fits && (!needStream || S.allowStreaming) && (!info.encrypted || S.password || info.resume) && !info.unsupported?.length && !outError;
   const multi = info.volumes && info.volumes.length > 1;
   const badges = [];
   if (multi) badges.push(`<span class="badge">${info.volumes.length} parts</span>`);
@@ -172,6 +172,7 @@ function plan() {
   if (p.note) notes.push(esc(p.note));
   (info.warnings || []).forEach((x) => notes.push(esc(x)));
   if (gob && info.kind === 'rar') notes.push("If the PC turns off part-way, a rar can't be resumed: the files already extracted stay, but the parts already eaten are gone. Keep the PC on and plugged in.");
+  if (info.outState === 'files' && !info.resume) notes.push(`The folder you're extracting to already has things in it. Any file in it with the same name as one in the archive will be replaced.`);
   if (info.unsupported?.length) notes.push(`Gobble can't read this compression: ${esc(info.unsupported.join(', '))}. Use 7-Zip for this one.`);
 
   const startLabel = info.resume ? 'Continue extracting' : gob ? 'Gobble it' : 'Extract';
@@ -213,9 +214,11 @@ function plan() {
       <div class="field">
         <label for="out">Extract to</label>
         <div class="inrow">
-          <input class="input" id="out" type="text" readonly value="${esc(S.outDir)}" title="${esc(S.outDir)}">
+          <input class="input" id="out" type="text" spellcheck="false" autocomplete="off" value="${esc(S.outDir)}" title="${esc(S.outDir)}" aria-describedby="out-help${outError ? ' out-err' : ''}" ${outError ? 'aria-invalid="true"' : ''} ${info.resume ? 'readonly' : ''}>
           <button class="btn" id="chg" type="button" ${info.resume ? 'disabled' : ''}>${icon('folder')}Change…</button>
         </div>
+        ${outError ? `<p id="out-err" class="field-err">${esc(outError)}</p>` : ''}
+        <p id="out-help" class="field-help">${info.resume ? 'A stopped extraction carries on in the folder it started in.' : 'Type a folder and press Enter, or press Change to choose one. If the folder you choose already has things in it, the files go into a new folder named after the archive inside it.'}</p>
       </div>
       ${info.encrypted && !info.resume ? `
       <div class="field">
@@ -247,21 +250,33 @@ function plan() {
       <button class="btn primary lg" id="start" type="button" ${startOk ? '' : 'disabled aria-disabled="true"'}>${icon(info.resume ? 'resume' : 'bolt')}${startLabel}${startOk ? '<span class="shine"></span>' : ''}</button>
       <span class="spacer"></span>
       <button class="btn ghost" id="cancel" type="button">Back</button>
-    </div>`, '#plan-h');
+    </div>`, focus);
 
   requestAnimationFrame(() => document.querySelectorAll('.track .fill').forEach((f) => { f.style.width = f.dataset.w; }));
-  say(`${info.name}. ${info.files} files, ${bytesSpoken(info.archiveBytes)} archive, ${bytesSpoken(info.total)} when extracted. ${$('#verdict').textContent}`);
+  if (!quiet) say(`${info.name}. ${info.files} files, ${bytesSpoken(info.archiveBytes)} archive, ${bytesSpoken(info.total)} when extracted. ${$('#verdict').textContent}`);
 
   $('#other').addEventListener('click', pick);
   $('#cancel').addEventListener('click', home);
   $('#recheck')?.addEventListener('click', () => analyze(S.path, { keepOptions: true }));
   $('#chg').addEventListener('click', async () => {
-    const d = await api.PickFolder(S.outDir);
-    if (d) { S.outDir = d; analyze(S.path, { keepOptions: true }); }
+    const r = await api.PickFolder(S.outDir, info.path);
+    if (r.error) return outFail(r.error, 'chg');
+    if (r.path) setOutDir(r.path, 'chg');
   });
+  const out = $('#out');
+  const typed = () => {
+    const v = out.value.trim();
+    if (!v || v === S.outDir) return;
+    api.CheckFolder(v).then((r) => (r.error ? outFail(r.error, 'out', v) : setOutDir(r.path, 'out')));
+  };
+  out.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); typed(); }
+    if (e.key === 'Escape' && out.value !== S.outDir) { e.preventDefault(); out.value = S.outDir; }
+  });
+  out.addEventListener('blur', typed);
   $('#pw')?.addEventListener('input', (e) => {
     S.password = e.target.value;
-    const ok = verdict(S.info).fits && (!needStream || S.allowStreaming) && !!S.password;
+    const ok = verdict(S.info).fits && (!needStream || S.allowStreaming) && !!S.password && !outError;
     $('#start').disabled = !ok;
   });
   $('#showpw')?.addEventListener('click', (e) => {
@@ -271,7 +286,7 @@ function plan() {
     b.setAttribute('aria-pressed', String(!showing));
     b.querySelector('span').textContent = showing ? 'Show' : 'Hide';
   });
-  const rerender = (focusId) => { plan(); const el = document.getElementById(focusId); if (el) el.focus(); };
+  const rerender = (focusId) => { plan({ focus: `#${focusId}`, quiet: true }); say($('#verdict').textContent); };
   $('#o-gobble')?.addEventListener('change', (e) => { S.gobble = e.target.checked; rerender('o-gobble'); });
   $('#o-del')?.addEventListener('change', (e) => { S.deleteArchive = e.target.checked; });
   $('#o-verify').addEventListener('change', (e) => { S.verify = e.target.checked; });
@@ -309,6 +324,40 @@ async function start() {
   S.spark = [];
   chime('start');
   runView(gob || !!info.resume);
+}
+
+// The output folder changed: check the space again for that drive and stay on
+// the same control, instead of starting the page over.
+let outSeq = 0;
+async function setOutDir(dir, focusId) {
+  const seq = ++outSeq;
+  const prev = S.outDir;
+  $('#out')?.setAttribute('aria-busy', 'true');
+  const res = await api.Analyze(S.path, S.password, dir);
+  if (seq !== outSeq || S.running) return;
+  if (res.error) {
+    S.outDir = prev;
+    return outFail(res.error.msg ? `That folder can't be used: ${res.error.msg}.` : "That folder can't be used.", focusId, dir);
+  }
+  S.info = res.info;
+  S.outDir = res.info.outDir;
+  rerenderPlan(focusId);
+  const warn = res.info.outState === 'files' ? ' This folder already has things in it; files with the same names will be replaced.' : '';
+  say(`Extracting to ${S.outDir}. ${$('#verdict').textContent}${warn}`);
+}
+
+function outFail(msg, focusId, typedValue) {
+  rerenderPlan(focusId, msg);
+  if (typedValue !== undefined) $('#out').value = typedValue;
+  say(msg, true);
+}
+
+// Re-render the plan keeping focus where the person is now (the change event
+// fires as focus leaves the box, so that may already be another control).
+function rerenderPlan(fallbackId, outError = '') {
+  const active = document.activeElement && document.activeElement.id;
+  const id = active && active !== 'view' && document.getElementById(active) ? active : fallbackId;
+  plan({ focus: `#${id}`, quiet: true, outError });
 }
 
 // --- Running -------------------------------------------------------------------

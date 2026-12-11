@@ -17,7 +17,7 @@ import (
 )
 
 // Version is shown in the window and stamped into the exe.
-const Version = "1.0.0"
+const Version = "1.0.1"
 
 // Host is what the window provides to the app.
 type Host struct {
@@ -79,13 +79,88 @@ func (a *App) PickArchive() string {
 	return p
 }
 
-// PickFolder shows the folder dialog.
-func (a *App) PickFolder(start string) string {
+// FolderResult is the outcome of choosing or typing an output folder. Path is
+// empty when the person cancelled; Error is a sentence to show them.
+type FolderResult struct {
+	Path  string `json:"path"`
+	Error string `json:"error"`
+}
+
+// PickFolder shows the folder dialog. It opens at current if that exists,
+// otherwise at its closest existing parent (the suggested folder usually
+// doesn't exist yet, and the Windows dialog refuses to open at a missing one).
+// An empty folder is used as is; otherwise the files go into a new folder
+// named after the archive inside it.
+func (a *App) PickFolder(current, archive string) FolderResult {
+	start := nearestDir(current)
 	p, err := a.host.PickFolder("Extract to…", start)
+	if err != nil && start != "" {
+		p, err = a.host.PickFolder("Extract to…", "")
+	}
 	if err != nil {
+		return FolderResult{Error: "The folder window couldn't open (" + err.Error() + "). Type the folder's path in the box instead."}
+	}
+	if p == "" {
+		return FolderResult{}
+	}
+	return FolderResult{Path: chooseOutDir(filepath.Clean(p), archive)}
+}
+
+// CheckFolder validates a folder path typed by the person. The folder may not
+// exist yet; it's created when extraction starts.
+func (a *App) CheckFolder(input string) FolderResult {
+	return checkFolder(input)
+}
+
+func checkFolder(input string) FolderResult {
+	p := strings.TrimSpace(strings.Trim(strings.TrimSpace(input), `"`))
+	if p == "" {
+		return FolderResult{Error: "Type the folder to extract to."}
+	}
+	if !filepath.IsAbs(p) {
+		return FolderResult{Error: `Type the full path, starting with the drive, like D:\Games\My Game`}
+	}
+	p = filepath.Clean(p)
+	vol := filepath.VolumeName(p)
+	for _, part := range strings.Split(filepath.ToSlash(p[len(vol):]), "/") {
+		if strings.ContainsAny(part, `<>:"|?*`) {
+			return FolderResult{Error: `Folder names can't contain any of these: < > : " | ? *`}
+		}
+	}
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		return FolderResult{Error: "That's a file, not a folder."}
+	}
+	if nearestDir(p) == "" {
+		return FolderResult{Error: "That drive can't be found."}
+	}
+	return FolderResult{Path: p}
+}
+
+// nearestDir returns p or its closest parent that exists as a folder.
+func nearestDir(p string) string {
+	if p == "" {
 		return ""
 	}
-	return p
+	p = filepath.Clean(p)
+	for {
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			return p
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return ""
+		}
+		p = parent
+	}
+}
+
+// chooseOutDir turns a folder picked in the dialog into the extraction folder.
+func chooseOutDir(picked, archive string) string {
+	stem := engine.ArchiveStem(archive)
+	if archive == "" || strings.EqualFold(filepath.Base(picked), stem) || engine.FolderState(picked) != engine.FolderHasFiles {
+		return picked
+	}
+	return engine.UniqueDir(filepath.Join(picked, stem))
 }
 
 // AnalyzeResult carries either the analysis or a friendly error.

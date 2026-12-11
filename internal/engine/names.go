@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -106,11 +107,34 @@ func ArchiveStem(path string) string {
 
 // DefaultOutDir picks a folder next to the archive that doesn't exist yet.
 func DefaultOutDir(archive string) string {
-	dir := filepath.Dir(archive)
-	stem := ArchiveStem(archive)
-	cand := filepath.Join(dir, stem)
+	return UniqueDir(filepath.Join(filepath.Dir(archive), ArchiveStem(archive)))
+}
+
+// UniqueDir returns cand, or cand (2), cand (3)… whichever doesn't exist yet.
+func UniqueDir(cand string) string {
+	base := cand
 	for i := 2; fileExists(cand); i++ {
-		cand = filepath.Join(dir, stem+" ("+strconv.Itoa(i)+")")
+		cand = base + " (" + strconv.Itoa(i) + ")"
 	}
 	return cand
+}
+
+// What's at an output folder.
+const (
+	FolderNew      = "new"   // doesn't exist yet
+	FolderEmpty    = "empty" // exists, nothing in it
+	FolderHasFiles = "files" // already has things in it
+)
+
+// FolderState says whether dir is missing, empty or already has things in it.
+func FolderState(dir string) string {
+	f, err := os.Open(dir)
+	if err != nil {
+		return FolderNew
+	}
+	defer f.Close()
+	if names, _ := f.Readdirnames(1); len(names) > 0 {
+		return FolderHasFiles
+	}
+	return FolderEmpty
 }

@@ -119,7 +119,13 @@ func main() {
 	h := &hub{subs: map[chan []byte]bool{}}
 	host := &core.Host{
 		Emit: h.publish,
-		PickFolder: func(string, string) (string, error) {
+		PickFolder: func(_, start string) (string, error) {
+			// Like the Windows dialog: it won't open at a folder that doesn't exist.
+			if start != "" {
+				if _, err := os.Stat(start); err != nil {
+					return "", err
+				}
+			}
 			if *pick != "" {
 				return *pick, nil
 			}
