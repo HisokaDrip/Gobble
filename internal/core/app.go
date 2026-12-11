@@ -17,7 +17,7 @@ import (
 )
 
 // Version is shown in the window and stamped into the exe.
-const Version = "1.0.2"
+const Version = "1.1.0"
 
 // Host is what the window provides to the app.
 type Host struct {

@@ -146,8 +146,8 @@ func (h *huffmanDecoder) readSym5(r *rar5BitReader) (int, error) {
 		}
 	}
 	v := uint16(r.v>>(r.n-maxCodeLength)) & (1<<maxCodeLength - 1)
-	if v < h.limit[h.quickbits] {
-		i := v >> (maxCodeLength - h.quickbits)
+	if v < h.limit[h.quickbits&maxCodeLength] {
+		i := (v >> (maxCodeLength - h.quickbits)) & (maxQuickSize - 1)
 		r.n -= h.quicklen[i]
 		return int(h.quicksym[i]), nil
 	}

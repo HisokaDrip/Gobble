@@ -61,8 +61,9 @@ Get **Gobble.exe** from [Releases](../../releases). There's nothing to install: 
 GitHub Actions runs everything on real Windows:
 
 - Unit tests on NTFS.
-- WinRAR-made archives: rar4, rar5, solid, multi-part and encrypted.
+- WinRAR-made archives: rar5, solid, multi-part and encrypted.
 - Real disk tests: Gobble creates small 1 GB NTFS and exFAT virtual disks, fills each with an archive that is too big to extract normally, then checks that every extracted file matches byte for byte.
+- Speed: the same 1.5 GB archives are extracted by Gobble, WinRAR and 7-Zip, and Gobble's output is checked against the original files.
 
 The engine tests also simulate a nearly full drive and fail if peak usage ever exceeds the limit. They cover:
 - crashes and resuming
@@ -84,4 +85,4 @@ go test ./internal/...
 
 ## License
 
-MIT. The Deflate64 decoder in `internal/deflate64` is adapted from Go's `compress/flate` (BSD license, included). RAR decoding uses [rardecode](https://github.com/nwaples/rardecode) (BSD-2-Clause).
+MIT. The Deflate64 decoder in `internal/deflate64` is adapted from Go's `compress/flate` (BSD license, included). RAR decoding uses a copy of [rardecode](https://github.com/nwaples/rardecode) (BSD-2-Clause) in `third_party/rardecode`, changed to decode RAR5 faster (see `GOBBLE.md` there).

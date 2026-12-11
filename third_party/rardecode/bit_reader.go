@@ -1,6 +1,7 @@
 package rardecode
 
 import (
+	"encoding/binary"
 	"io"
 	"math/bits"
 )
@@ -110,6 +111,16 @@ func (r *rar5BitReader) fill(n uint8) error {
 			if err := r.refill(); err != nil {
 				return err
 			}
+		}
+		// Fast path: top the cache up with one 8-byte load.
+		if r.l >= 64 && r.pos+8 <= len(r.buf) {
+			k := (63 - r.n) >> 3 // whole bytes that fit
+			x := binary.BigEndian.Uint64(r.buf[r.pos:])
+			r.v = r.v<<(k*8) | int(x>>(64-uint(k)*8))
+			r.pos += int(k)
+			r.n += k * 8
+			r.l -= int(k) * 8
+			continue
 		}
 		// take as many bytes as fit (keeps fewer calls on the hot path)
 		for r.n <= 56 && r.l > 0 && r.pos < len(r.buf) {
